@@ -12,7 +12,9 @@
 #include "picoserdes.h"
 
 // Configuration
-#define TOPIC_NAME                  "joystick/twist"
+#define PUBLISH_JOY_MSG             1 // Set to 1 for sensor_msgs/Joy, 0 for geometry_msgs/Twist
+#define TOPIC_NAME_TWIST            "joystick/twist"
+#define TOPIC_NAME_JOY              "joy"
 #define ADC1_CH_X                   ADC1_CHANNEL_3
 #define ADC1_CH_Y                   ADC1_CHANNEL_4
 #define UPDATE_PERIOD_MS            200
@@ -64,14 +66,25 @@ static EventGroupHandle_t s_wifi_event_group;
 #define WIFI_FAIL_BIT      BIT1
 
 
-// Example Publisher
+#if PUBLISH_JOY_MSG
+// Example Publisher for Joy
+picoros_publisher_t pub_joy = {
+    .topic = {
+        .name = TOPIC_NAME_JOY,
+        .type = ROSTYPE_NAME(ros_Joy),
+        .rihs_hash = ROSTYPE_HASH(ros_Joy),
+    },
+};
+#else
+// Example Publisher for Twist
 picoros_publisher_t pub_twist = {
     .topic = {
-        .name = TOPIC_NAME,
+        .name = TOPIC_NAME_TWIST,
         .type = ROSTYPE_NAME(ros_Twist),
         .rihs_hash = ROSTYPE_HASH(ros_Twist),
     },
 };
+#endif
 
 // Example node
 picoros_node_t node = {
@@ -84,6 +97,43 @@ uint8_t pub_buf[1024];
 static const char *TAG = "joystick_node";
 
 static int s_retry_num = 0;
+
+static void publish_joy_task(void *pvParameters)
+{
+    // Allocate memory for the axes array ONCE if size is fixed
+    float joystick_axes[2]; 
+
+    for(;;){
+        // Read raw ADC values as before
+        int x_raw = adc1_get_raw(ADC1_CH_X);
+        int y_raw = adc1_get_raw(ADC1_CH_Y);
+
+        // Normalize raw values to a -1.0 to 1.0 range
+        // (Assuming 12-bit ADC: 0-4095, middle is ~2048)
+        joystick_axes[0] = (x_raw - 2048.0f) / 2048.0f;
+        joystick_axes[1] = (y_raw - 2048.0f) / 2048.0f;
+        
+        // Populate the ros_Joy message struct
+        ros_Joy joy_msg = {
+            // .header can be populated with timestamp if needed
+            .axes = {
+                .data = joystick_axes,
+                .n_elements = 2 // We are sending 2 axes
+            },
+            .buttons = {
+                .data = NULL,
+                .n_elements = 0 // No buttons in this example
+            }
+        };
+
+        size_t len = ps_serialize(pub_buf, &joy_msg, 1024);
+        if (len > 0){
+            ESP_LOGI(TAG, "Publishing joy axes[0]:%f axes[1]:%f...", joy_msg.axes.data[0], joy_msg.axes.data[1]);
+            picoros_publish(&pub_joy, pub_buf, len);
+        }
+        z_sleep_ms(UPDATE_PERIOD_MS);
+    }
+}
 
 static void publish_twist_task(void *pvParameters)
 {
@@ -233,8 +283,13 @@ void app_main(void)
     ESP_LOGI(TAG, "Starting Pico-ROS node %s domain:%lu\n", node.name, node.domain_id);
     picoros_node_init(&node);
 
+#if PUBLISH_JOY_MSG
+    ESP_LOGI(TAG, "Declaring publisher on %s\n", pub_joy.topic.name);
+    picoros_publisher_declare(&node, &pub_joy);
+    xTaskCreate(publish_joy_task, "publish_joy_task", 4096, NULL, 1, NULL);
+#else
     ESP_LOGI(TAG, "Declaring publisher on %s\n", pub_twist.topic.name);
     picoros_publisher_declare(&node, &pub_twist);
-
     xTaskCreate(publish_twist_task, "publish_twist_task", 4096, NULL, 1, NULL);
+#endif
 }

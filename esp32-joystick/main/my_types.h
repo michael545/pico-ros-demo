@@ -31,7 +31,7 @@
  *                          //         wrapped in FIELD() or ARRAY() with no commas between them.
  * note: New lines need to be escaped with \
  */
-#define MSG_LIST(BTYPE, CTYPE, TTYPE, FIELD, ARRAY) \
+#define MSG_LIST(BTYPE, CTYPE, TTYPE, FIELD, ARRAY, SEQUENCE) \
     BTYPE(ros_Int32,                            \
         "example_interfaces::msg::dds_::Int32", \
         "5cd04cd7f3adb9d6c6064c316047b24c76622eb89144f300b536d657fd55e652", \
@@ -110,6 +110,13 @@
         FIELD(rstring, child_frame_id)          \
         FIELD(ros_PoseWithCovariance, pose)     \
         FIELD(ros_TwistWithCovariance, twist)   \
+    )                                           \
+    CTYPE(ros_Joy,                                                  \
+        "sensor_msgs::msg::dds_::Joy",                              \
+        "e3d22c838f328d9c22a2559530b14c4c1a5b4a520f39e3b9a2a7a9748b52a129", \
+        FIELD(ros_Header, header)                                   \
+        SEQUENCE(float, axes)                                       \
+        SEQUENCE(int32_t, buttons)                                  \
     )                                           \
 
 
